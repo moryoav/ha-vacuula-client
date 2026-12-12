@@ -534,8 +534,7 @@ environments and version-control directories are excluded; symbolic links fail
 the audit rather than silently skipping source. The same requirement runs in
 pytest and GitHub checks. Descriptions still need review for meaning and accuracy.
 
-See [local validation results](docs/local-validation.md) and
-[the quality assessment](docs/quality-scale.md) for outstanding release
+See [the quality assessment](docs/quality-scale.md) for outstanding release
 requirements. No command, schedule change,
 map edit, or factory reset is needed for read-only hardware validation.
 

@@ -37,8 +37,7 @@ python -m pytest --cov=custom_components.vacuula_client --cov-report=term-missin
 I require nonempty docstrings on every Python module, class and function,
 including test helpers and nested callbacks. I use focused regression tests
 for changed behavior and the full checks before a release. See the
-[protocol notes](docs/protocol.md) and [validation record](docs/local-validation.md)
-for the verified API and hardware limits.
+[protocol notes](docs/protocol.md) for the verified API and hardware limits.
 
 Keep pull requests focused and explain the behavior before and after the
 change. Update the README, changelog, action descriptions and translations

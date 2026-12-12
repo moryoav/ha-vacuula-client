@@ -8,7 +8,6 @@ every upstream server, firmware or hardware problem.
 
 Start with the [README](README.md) for installation, setup, actions and
 troubleshooting, and the [changelog](CHANGELOG.md) for version-specific changes.
-The [validation record](docs/local-validation.md) describes what has been tested.
 
 If a problem also occurs in the Vacuula app, it may belong in the
 [upstream Vacuula repository](https://github.com/vacuula/vacuula/issues).

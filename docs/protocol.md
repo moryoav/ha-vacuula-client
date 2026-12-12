@@ -18,7 +18,7 @@ API guarantee.
 
 D5 state, telemetry, Locate, Start, Pause, Resume, Stop, spot cleaning, return
 to base, preference changes and Gen3 schedule writes were exercised on the live
-robot; see the [local validation](local-validation.md).
+robot.
 Generation 4 behavior is source-verified and fixture-tested, without hardware
 verification. Generation 3 multi-boundary cleaning was explicitly questioned in
 the app source; this integration accepts only a single `boundaryId`.
