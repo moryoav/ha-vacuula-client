@@ -70,6 +70,26 @@ using current offsets. Robot-basis round trips preserve raw clock slots and
 zone IDs without mutating read responses. Unknown clock metadata rejects
 converted writes, while raw robot input and empty replacements remain usable.
 
+## Read-only D7 validation with Vacuula Client 0.2.1
+
+A Botvac D7 Connected (Gen3, firmware 4.6.0_72) was paired with Vacuula
+1.1.1 using installer 1.1.3. The checks used the v0.2.1 integration in a
+clean Home Assistant Core 2026.10.2 container on Linux ARM64.
+
+- [The read-only smoke check](../smoke_readonly.py) opened both event streams
+  and read the robot state, general information, preferences, schedule, map
+  list and cleaning history. The schedule was empty, so the shape of zone
+  entries remains unverified.
+- The manual URL config flow loaded the entry. The vacuum entity reported
+  idle and the battery sensor matched the charge reported by the robot.
+  Fetching the floor plan through Home Assistant's image entity returned a PNG.
+  The entry unloaded successfully.
+- A separate client check read the stored cleaning run and floor plan by ID.
+  The D7 returned an unsupported-command response for `getLocalStats`, as
+  observed on the D5.
+
+These checks did not move the robot or change its settings, maps or schedule.
+
 ## Initial read-only hardware verification
 
 The client connected to the existing Vacuula **1.0.0** app and one **Neato D5 / Gen3** robot. Server and robot event streams opened successfully. State, general information, preferences, schedule, maps and cleaning-history reads worked. The robot reported **docked**, **100% battery**, and **dustbin_missing**.
