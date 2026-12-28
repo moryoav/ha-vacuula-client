@@ -1,6 +1,8 @@
 # Tested with Python 3.14 and Home Assistant 2026.10.2 on Linux.
 homeassistant==2026.10.2
 pytest-homeassistant-custom-component==0.13.373
+# The version Home Assistant 2026.10.2 uses. Its test fixtures don't work with habluetooth 10.
+habluetooth==7.1.2
 pytest==9.0.3
 pytest-asyncio==1.4.0
 pytest-cov==7.1.0

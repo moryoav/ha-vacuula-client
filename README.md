@@ -260,6 +260,16 @@ base before a quiet period, and displaying battery, connection status, and maps
 on a dashboard. Use ordinary Home Assistant state triggers and conditions for
 these entities. This integration provides no custom triggers or conditions.
 
+## Blueprint dashboard
+
+[![A blueprint of a made-up home on a tablet, with the kitchen picked for cleaning](examples/blueprint-dashboard/images/tablet.webp)](examples/blueprint-dashboard/README.md)
+
+My own vacuum page draws the home as a blueprint. Tap a room, and the robot cleans
+just that one. [The example](examples/blueprint-dashboard/README.md) has the card, a
+tool that drafts a plan from your robot's map, and
+[a guide for your coding agent](examples/blueprint-dashboard/AGENT_GUIDE.md), which
+adapts it to your home with you. The home in the picture is made up.
+
 ## Actions
 
 All ten `vacuula_client` actions take the robot's Home Assistant `device_id` in `data`.
