@@ -12,7 +12,7 @@ this page is made up.
 
 ## What it does
 
-<img align="right" width="210" src="images/phone.webp" alt="The upright layout on a phone, while one room is being cleaned">
+<img align="right" width="140" src="images/phone.webp" alt="The upright layout on a phone, while one room is being cleaned">
 
 - **Cleans the whole home or one room.** While the robot works, that room is lit, a
   small robot roams there, and the button becomes Pause and Stop.
@@ -24,13 +24,14 @@ this page is made up.
 - Says in plain words what the robot is doing, what is wrong and what to do about it.
 - Fits tablets, wide tablets and phones, and follows Home Assistant's units and clock.
 
+<br clear="right">
+<br>
+
 <p>
   <img width="32%" src="images/cleaning.webp" alt="One room lit while the robot cleans it">
   <img width="32%" src="images/history.webp" alt="Six past cleans, each drawn on a small plan">
   <img width="32%" src="images/weekly.webp" alt="Choosing the days, the room and the time of the weekly clean">
 </p>
-
-<br clear="right">
 
 ## Set it up with your coding agent
 
