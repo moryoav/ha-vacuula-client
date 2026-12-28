@@ -1,0 +1,246 @@
+<!DOCTYPE html>
+<!--
+  The blueprint card with a pretend robot, to look at a plan before it goes near Home Assistant. Nothing here talks to a
+  robot or to Home Assistant: every button only changes this page.
+
+  Serve this folder and open the page (it can't be opened as a file, the browser blocks that):
+      python -m http.server 8099 --bind 127.0.0.1
+      http://127.0.0.1:8099/preview.html?plan=my-home.private.json
+
+  In the address:
+    plan=<file in this folder>  the plan, or a whole card configuration as JSON
+    home=<file in this folder>  what plan_tool.py fetched: the pretend robot then has your robot's zones. Without it, it has
+                                one for every room of the plan
+    size=tablet|wide|phone, scene=<a name from SCENES below>, pop=history|weekly|spot, room=<a room's name>
+    user=member                 someone who isn't an administrator
+    title=<text>, fonts=0       the card's settings of these names; fonts=0 loads nothing from Google
+    units=feet, gen=4           another way to count, another generation of robot
+    rough=1                     no plan yet: the robot's zones stand in for the rooms
+    bare=1                      the card alone, without this page's own bar (for screenshots)
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Vacuula blueprint preview</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #22262c; color: #dfe5ec; font: 14px/1.4 system-ui, sans-serif; }
+  body.bare { background: #1c140f; }
+  header { display: flex; flex-wrap: wrap; gap: 8px 18px; align-items: center; padding: 10px 16px; background: #2d333b; }
+  label { display: flex; gap: 6px; align-items: center; }
+  select, input[type=text] { background: #1d2127; color: inherit; border: 1px solid #4a525d; border-radius: 6px; padding: 5px 8px; font: inherit; }
+  main { display: grid; place-items: center; padding: 18px; }
+  iframe { border: 0; background: #1c140f; box-shadow: 0 12px 40px #0008; }
+  .problem { padding: 24px; color: #ffb4a0; white-space: pre-wrap; }
+</style>
+</head>
+<body>
+<script type="module">
+import { readPlan, inside } from "./vacuula-blueprint-card.js";
+
+const q = new URLSearchParams(location.search);
+const SIZES = { tablet: [1080, 810], wide: [1333, 800], phone: [412, 860] };
+const SCENES = {
+  docked: "On the dock", picked: "One room picked", cleaning: "Cleaning the house", room: "Cleaning one room", paused: "Paused",
+  returning: "Going home", error: "Stuck", idle: "Off the dock", alert: "Filter alert", charging: "Charging up", offline: "Out of reach",
+};
+// each scene: the vacuum's state, minutes since it began, battery, whether it cleans one room, other states
+const STATE = {
+  docked: { state: "docked" }, picked: { state: "docked", pick: true }, cleaning: { state: "cleaning", ago: 12, battery: 88 },
+  room: { state: "cleaning", ago: 3, battery: 94, one: true }, paused: { state: "paused", ago: 18, battery: 81 },
+  returning: { state: "returning", ago: 52, battery: 66 }, error: { state: "error", ago: 21, battery: 78, set: { "sensor.robot_error": "UI_ERROR_NAVIGATION_NOPROGRESS" } },
+  idle: { state: "idle", battery: 71 }, alert: { state: "docked", set: { "sensor.robot_alert": "UI_ALERT_CHANGE_FILTER" } },
+  charging: { state: "docked", battery: 46 }, offline: { state: "unavailable" },
+};
+const problem = text => { const p = document.createElement("p"); p.className = "problem"; p.textContent = text; document.body.append(p); };
+
+const sized = SIZES[q.get("size")];
+if (!q.has("bare")) showBar();
+else if (sized && innerWidth > sized[0] + 20) document.body.append(frameOf(sized));   // the window is wider than was asked for
+else showCard();
+
+// ---------------- the bar and the frame ----------------
+function frameOf([width, height], frame = document.createElement("iframe")) {
+  Object.assign(frame, { width, height, src: `preview.html?${q}${q.has("bare") ? "" : `${q.size ? "&" : ""}bare=1`}` });
+  return frame;
+}
+function showBar() {
+  const bar = document.createElement("header"), main = document.createElement("main"), frame = document.createElement("iframe");
+  const field = (name, label, el) => {
+    const l = document.createElement("label");
+    l.append(label, el);
+    el.addEventListener("change", () => { if (el.value) q.set(name, el.value); else q.delete(name); load(); });
+    bar.append(l);
+    return el;
+  };
+  const pick = (name, label, options, start) => {
+    const s = document.createElement("select");
+    for (const [v, text] of Object.entries(options)) s.append(new Option(text, v, false, v === (q.get(name) ?? start)));
+    return field(name, label, s);
+  };
+  const plan = document.createElement("input");
+  plan.type = "text"; plan.value = q.get("plan") || "example-home.json"; plan.size = 26;
+  field("plan", "Plan", plan);
+  pick("size", "Size", { tablet: "Tablet", wide: "Wide tablet", phone: "Phone" }, "tablet");
+  pick("scene", "Robot", SCENES, "docked");
+  pick("pop", "Popup", { "": "None", history: "Past cleans", weekly: "Weekly clean", spot: "Spot clean" }, "");
+  pick("units", "Units", { "": "Metres, 24 h", feet: "Feet, 12 h" }, "");
+  pick("user", "User", { "": "Administrator", member: "Other user" }, "");
+  pick("gen", "Robot generation", { "": "3 (D3–D7)", 4: "4 (D8–D10)" }, "");
+  main.append(frame);
+  document.body.append(bar, main);
+  function load() {
+    history.replaceState(null, "", `?${q}`);
+    frameOf(SIZES[q.get("size")] || SIZES.tablet, frame);
+  }
+  load();
+}
+
+// ---------------- the card with its pretend robot ----------------
+async function showCard() {
+  document.body.classList.add("bare");
+  let raw, plan, home;
+  const read = async file => {
+    const r = await fetch(file, { cache: "no-store" });
+    if (!r.ok) throw new Error(`${file} could not be read (${r.status})`);
+    return r.json();
+  };
+  try {
+    raw = await read(q.get("plan") || "example-home.json");
+    raw = raw.plan || raw;       // a whole card configuration works too
+    plan = readPlan(raw);
+    if (q.get("home")) home = await read(q.get("home"));
+  } catch (err) { problem(err.message); return; }
+
+  const feet = q.get("units") === "feet", gen4 = q.get("gen") === "4", admin = q.get("user") !== "member", scene = STATE[q.get("scene")] || STATE.docked;
+  const rooms = plan.rooms, same = (a, b) => String(a).trim().toLowerCase() === String(b).trim().toLowerCase();
+  const now = Date.now(), min = 60000, iso = ms => new Date(ms).toISOString();
+  // from the plan to the robot's map, which may be askew, and back
+  const [c, s, tx, ty] = plan.fit, toMap = ([x, y]) => [c * (x - tx) + s * (y - ty), c * (y - ty) - s * (x - tx)], toPlan = ([x, y]) => [c * x - s * y + tx, s * x + c * y + ty];
+  const own = home ? home.zones.map(z => [z.name, z.corners]) : rooms.filter(r => r.zone).map(r => [r.zone, r.outline.map(toMap)]);
+  const zones = own.map(([name, pts], i) => ({ id: `zone-${i + 1}`, name, type: "polygon", enabled: true, function: gen4 ? "cleaning" : undefined, vertices: pts.map(([x, y]) => [x / plan.w, y / plan.h]) }));
+  const zoneOf = room => zones.find(z => room.zone && same(z.name, room.zone))?.id || null;
+  const single = rooms.filter(zoneOf), target = rooms.find(r => same(r.name, q.get("room") || "")) || single[0] || rooms[0];
+
+  // past cleans: [hours ago, minutes, room or null for the house, how it ended]
+  const days = 24, at = h => now - h * 60 * min;
+  const past = [[5, 9, target], [days + 3, 58, null], [2 * days + 6, 13, single[1] || target], [4 * days + 2, 57, null], [6 * days + 8, 31, null, "stopped"], [8 * days + 1, 44, null, "error"], [9 * days, 59, null]];
+  const runs = past.map(([h, m, room, how], i) => {
+    const id = `run-${i + 1}`, share = how ? m / 58 : 1, start = iso(at(h)), end = iso(at(h) + m * min), area = (room ? size(room) : rooms.reduce((s, r) => s + size(r), 0)) * share;
+    const info = { id, room, share, seed: i + 3 };
+    if (gen4) {
+      const part = { timing: { start, end }, track_uuid: room ? zoneOf(room) : null, state: how === "stopped" ? "canceled" : "done", stats: { area } };
+      return { ...info, record: { id, floorplan: "map-1", cleaning_complete: !how, timing: { start, end }, battery_consumed: Math.round(m * 0.6), runs: [part] } };
+    }
+    return { ...info, record: { id, status: how === "stopped" ? "canceled" : how ? "incomplete" : "complete", error: how === "error" ? "UI_ERROR_NAVIGATION_NOPROGRESS" : null, category: 4,
+      start_at: start, end_at: end, run_charge_at_start: 100, run_charge_at_end: Math.round(100 - m * 0.6), cleaned_area: area } };
+  });
+  function size(r) { let s = 0; r.outline.forEach(([x, y], i) => { const [a, b] = r.outline[(i + 1) % r.outline.length]; s += x * b - a * y; }); return Math.abs(s) / 2 * (plan.cell / 100) ** 2 * 0.9; }
+  // the robot's two marks on the dock, on its map: the way from the first to the second is the way the dock faces
+  const marks = plan.dock ? [[100, -2.5], [200, 2.5]].map(([v, d]) => [v, toMap([plan.dock.at[0] + Math.cos(plan.dock.faces * Math.PI / 180) * d, plan.dock.at[1] + Math.sin(plan.dock.faces * Math.PI / 180) * d])]) : [];
+  // the floor a pretend run drove: room by room and lane by lane until it ended, not quite up to the walls, round the legs
+  function driven({ room, share, seed }) {
+    const w = plan.w, h = plan.h, grid = new Uint8Array(w * h).fill(gen4 ? 0 : 128), rnd = n => { const v = Math.sin(n * 127.1 + seed * 311.7) * 43758.5; return v - Math.floor(v); };
+    const solid = (x, y) => plan.solid.some(b => inside(b, x, y)), open = (r, x, y) => inside(r.outline, x, y) && !solid(x, y);
+    const boxes = rooms.map(r => { const xs = r.outline.map(p => p[0]), ys = r.outline.map(p => p[1]); return [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)]; });
+    const order = room ? [rooms.indexOf(room)] : rooms.map((_, i) => i).sort((a, b) => rnd(a) - rnd(b)), all = order.reduce((sum, i) => sum + size(rooms[i]), 0), until = {};
+    order.reduce((left, i) => { until[i] = Math.min(1, Math.max(0, left / size(rooms[i]))); return left - size(rooms[i]); }, all * share);
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+      const [px, py] = toPlan([x + 0.5, y + 0.5]), i = rooms.findIndex(r => inside(r.outline, px, py));
+      if (i < 0 || !(until[i] > 0)) continue;
+      const r = rooms[i], [x0, y0, x1, y1] = boxes[i], edge = 1.2 + 1.6 * rnd(Math.floor(px / 5) * 13 + Math.floor(py / 5) * 57), wide = x1 - x0 > y1 - y0;
+      const inHouse = (a, b) => rooms.some(o => open(o, a, b));
+      if (!open(r, px, py) || !inHouse(px + edge, py) || !inHouse(px - edge, py) || !inHouse(px, py + edge) || !inHouse(px, py - edge)) continue;
+      if (plan.marks.some(([a, b]) => Math.hypot(a - px, b - py) < 1.2 + 1.2 * rnd(a))) continue;
+      const lane = Math.floor((wide ? px - x0 : py - y0) / 6), lanes = (wide ? x1 - x0 : y1 - y0) / 6;
+      if (lane > lanes * until[i] - 1 && until[i] < 1 && !(lane < lanes * until[i] && (wide ? py - y0 : px - x0) < 18)) continue;
+      grid[y * w + x] = gen4 ? 1 : [3, 7, 16, 32][lane % 4];
+    }
+    if (!gen4) for (const [v, [x, y]] of marks) for (let i = -2; i < 2; i++) for (let j = -2; j < 2; j++) grid[Math.floor(y + j) * w + Math.floor(x + i)] = v;
+    const rle = [];
+    for (const v of grid) if (rle.length && rle[rle.length - 1][0] === v) rle[rle.length - 1][1]++; else rle.push([v, 1]);
+    return { width: w, height: h, map_type: "path", rle };
+  }
+
+  // the entities, with the integration's own names
+  const began = scene.ago ? now - scene.ago * min : null, changed = iso(scene.state === "returning" ? now - 0.2 * min : began || now - 40 * min);
+  let sched = q.get("week") === "mixed" ? [{ mode: 1, day: 0, startTime: "09:00" }, { mode: 2, day: 2, startTime: "18:30", boundaryId: "zone-1" }, { mode: 1, day: 4, startTime: "09:00" }]
+    : [0, 2, 4].map(day => ({ mode: 1, day, startTime: "10:30" }));
+  const E = {
+    "vacuum.robot": ["", scene.state, { supported_features: gen4 ? 12828 : 13852 }],
+    "sensor.robot_battery": ["battery", scene.battery ?? 100],
+    "binary_sensor.robot_charging": ["charging", scene.battery === 46 ? "on" : "off"],
+    "binary_sensor.robot_docked": ["docked", scene.state === "unavailable" ? "unavailable" : scene.state === "docked" ? "on" : "off"],
+    "binary_sensor.robot_connection": ["connected", scene.state === "unavailable" ? "off" : "on"],
+    "sensor.robot_error": ["error", "none"], "sensor.robot_action": ["robot_action", "none"],
+    "select.robot_cleaning_mode": ["cleaning_mode", "eco", { options: gen4 ? ["eco", "turbo", "auto", "max"] : ["eco", "turbo"] }],
+    "select.robot_navigation_mode": ["navigation_mode", "normal", { options: gen4 ? ["normal", "gentle"] : ["normal", "extra_care", "deep"] }],
+    "sensor.robot_last_started": ["last_run_started", began ? iso(began) : runs[0].record.start_at || runs[0].record.timing.start],
+    "sensor.robot_last_finished": ["last_run_finished", runs[0].record.end_at || runs[0].record.timing.end],
+    ...(gen4 ? {} : {
+      "binary_sensor.robot_dustbin_full": ["dustbin_full", "off"], "binary_sensor.robot_dustbin_missing": ["dustbin_missing", "off"],
+      "sensor.robot_alert": ["alert", "none"], "button.robot_dismiss_alert": ["dismiss_alert", "unknown"],
+      "number.robot_spot_width": ["spot_width", 200, { min: 100, max: 400 }], "number.robot_spot_height": ["spot_height", 200, { min: 100, max: 400 }],
+      "switch.robot_schedule": ["schedule", "on"], "sensor.robot_schedule_events": ["schedule_event_count", sched.length],
+    }),
+  };
+  const states = Object.fromEntries(Object.entries(E).map(([id, [, state, attributes = {}]]) => [id, { entity_id: id, state: String(scene.set?.[id] ?? state), attributes, last_changed: changed }]));
+  const entities = Object.fromEntries(Object.entries(E).map(([id, [translation_key]]) => [id, { entity_id: id, device_id: "robot", platform: "vacuula_client", translation_key }]));
+  const wait = ms => new Promise(done => setTimeout(done, ms));
+  const data = {
+    maps: () => [{ id: "map-1", name: "Home", enabled: true, ...(gen4 ? { promoted: true } : {}), in_maps_list: true }],
+    boundaries: () => ({ boundaries: zones }), runs: () => runs.map(r => r.record), run: d => driven(runs.find(r => r.id === d.run_id)),
+    schedule: () => ({ enabled: true, events: sched }),
+    state: () => ({ cleaning: scene.one ? { category: 4, boundary: { id: zoneOf(target) } } : { category: 2 } }),
+  };
+  const card = document.createElement("vacuula-blueprint-card");
+  let hass = {
+    states, entities, devices: { robot: { id: "robot", manufacturer: "Neato", model: gen4 ? "D10" : "BotVacD5Connected" } }, user: { is_admin: admin },
+    config: { time_zone: Intl.DateTimeFormat().resolvedOptions().timeZone, unit_system: { length: feet ? "mi" : "km" } }, language: "en",
+    locale: { language: feet ? "en-US" : "en-GB", time_format: feet ? "12" : "24", first_weekday: feet ? "sunday" : "monday", date_format: "language" },
+    async callWS({ service_data: d }) { await wait(60); if (scene.state === "unavailable" && !["maps", "runs", "run"].includes(d.resource)) throw new Error("offline"); return { response: { data: data[d.resource](d) } }; },
+    async callService(domain, service, d = {}) {
+      (window.calls = window.calls || []).push([domain, service, d]);
+      console.log("The card would call", `${domain}.${service}`, d);
+      await wait(120);
+      const to = { start: "cleaning", clean: "cleaning", clean_spot: "cleaning", pause: "paused", stop: "idle", return_to_base: "returning" }[service];
+      if (service === "clean") { scene.one = true; data.state = () => ({ cleaning: { category: 4, boundary: { id: d.zone_ids[0] } } }); }
+      if (service === "start" && hass.states["vacuum.robot"].state === "docked") data.state = () => ({ cleaning: { category: 2 } });
+      if (service === "select_option") set({ [d.entity_id]: d.option });
+      if (service === "set_value") set({ [d.entity_id]: d.value });
+      if (service === "set_schedule") sched = d.events;
+      if (domain === "switch") set({ [d.entity_id]: service === "turn_on" ? "on" : "off" });
+      if (domain === "button") set({ "sensor.robot_alert": "none" });
+      if (to) {
+        await wait(900);
+        set({ "vacuum.robot": to, "binary_sensor.robot_docked": "off", "sensor.robot_action": service === "clean_spot" ? "spot_cleaning" : "none",
+          ...(service === "clean" || (service === "start" && hass.states["vacuum.robot"].state === "docked") ? { "sensor.robot_last_started": iso(Date.now()) } : {}) });
+      }
+    },
+  };
+  function set(next) {
+    const changed = Object.fromEntries(Object.entries(next).filter(([id]) => hass.states[id]).map(([id, v]) => [id, { ...hass.states[id], state: String(v), last_changed: iso(Date.now()) }]));
+    hass = { ...hass, states: { ...hass.states, ...changed } };
+    card.hass = hass;
+  }
+  // every look at the page starts fresh
+  for (const key of Object.keys(localStorage)) if (key.startsWith("vacuula-blueprint:")) localStorage.removeItem(key);
+  try { card.setConfig({ ...(q.has("rough") ? {} : { plan: raw }), ...(q.has("fonts") ? { fonts: false } : {}), ...(q.get("title") ? { title: q.get("title") } : {}) }); } catch (err) { problem(err.message); return; }
+  if (q.has("rough")) {
+    const block = ([x, y]) => ({ pixel_x_min: x - 2.5, pixel_x_max: x + 1.5, pixel_y_min: y - 2.5, pixel_y_max: y + 1.5 });
+    const [a, b] = marks.map(m => m[1]), resolution = plan.cell * 10, origin = [-3000, -4500];     // Generation 4: the dock in millimetres and degrees
+    const base = a && [...[0, 1].map(i => (a[i] + b[i]) / 2 * resolution + origin[i]), Math.atan2(b[1] - a[1], b[0] - a[0]) * 180 / Math.PI];
+    data.map = () => ({ width: plan.w, height: plan.h, rle: [], ...(gen4 ? { base, metadata: { resolution, origin_x: origin[0], origin_y: origin[1] } }
+      : { dock: { marker_blocks: Object.fromEntries(marks.map(([v, p]) => [v, block(p)])) } }) });
+  }
+  document.body.append(card);
+  card.hass = hass;
+  window.card = card;
+  await wait(900);
+  if (scene.pick) card.run(`room:${target.key}`);
+  if (q.get("pop")) card.open(q.get("pop"));
+  window.ready = true;
+}
+</script>
+</body>
+</html>
